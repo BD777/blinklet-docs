@@ -1,2 +1,1 @@
-# blinklet-docs
-Blinklet developer docs (generated; source is private)
+Generated from Docs/ in the Blinklet repository. Published at https://bd777.github.io/blinklet-docs/
