@@ -109,7 +109,7 @@ Content-Type: multipart/form-data
 | `default_currency_code` | `CNY` | The ledger's currency (ISO 4217). Use it when the image shows no currency |
 | `timezone` | `Asia/Shanghai` | The ledger's time zone (IANA). Times without a zone in the image are in this zone |
 | `locale` | none: Simplified Chinese | The app's language (`en`, `zh-Hans`, `ja`…). `note` and `description` follow the language of the image's text; `locale` is only for images without readable text |
-| `categories` | the default list below | The user's categories, JSON: `[{"id": "food", "name": "Food", "kind": "expense"}, …]`. `name` is what the user sees (in their language); `kind` is `expense` or `income` (optional). Each transaction's `category_id` should be one of these ids, from its own kind |
+| `categories` | the default list below | The user's categories (at most 120), JSON: `[{"id": "transportation", "name": "Transport", "kind": "expense"}, {"id": "taxi", "name": "Taxi", "kind": "expense", "parent": "transportation"}, …]`. `name` is what the user sees (in their language); `kind` is `expense` or `income` (optional); `parent` (optional) makes it a subcategory of that id. Each transaction's `category_id` should be one of these ids, from its own kind: the most specific one you're sure of, a subcategory or else its parent |
 | `merchants` | none | Up to 30 merchant names the ledger already uses, JSON array, most used first. When the image clearly shows one of them under another spelling or language ("STARBUCKS #12034" for 「星巴克」), return the listed name; otherwise the name as printed |
 | `accounts` | none | Up to 10 account names the ledger already uses (often with the card's last four digits), same rule for `financial_account_name` |
 | `retry_token` | none | A free re-read of an image first read as balances or by `screenshot:parse`; see Free re-read below. Services may ignore it |
@@ -334,7 +334,7 @@ Errors are JSON: `{"code": "…", "error": "human-readable"}`.
 - Incompatible changes get a new version, listed in `/capabilities`; the app keeps speaking the versions it knows.
 - `ownership.v1` (app 20261128): `/.well-known/blinklet-verify` is required for self-hosted services; existing set-ups get 30 days.
 - `balance_snapshot.v1` and `screenshot.v1` (Assets): new optional paths; `retry_token` on recognition responses and requests, optional for services.
-- History of `ledger_entry`: v4 adds `transactions`, `note`, `category_id`; request fields `locale` and `categories` (app 20261127), `kind` in categories, `merchants` and `accounts` (app 20261128).
+- History of `ledger_entry`: v4 adds `transactions`, `note`, `category_id`; request fields `locale` and `categories` (app 20261127), `kind` in categories, `merchants` and `accounts` (app 20261128), `parent` in categories (two-level categories; `category_id` may be a parent or a subcategory).
 
 ## Connect the app and check it works
 
