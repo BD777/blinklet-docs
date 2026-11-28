@@ -12,6 +12,7 @@ This document is in English only. Contract version: `blinklet.v1`; recognition r
 | Path | Required | Purpose |
 |---|---|---|
 | `POST {base}/ai/receipt:parse-image` | **yes** | Read one screenshot and return its transactions |
+| `GET {base}/.well-known/blinklet-verify` | **yes** | Prove you run the service: list the app's verification tokens |
 | `GET {base}/ai/access` | recommended | The app's **Test Connection** button |
 | `GET {base}/capabilities` | optional | Say which optional paths you offer |
 | `GET {base}/rates` | optional | Exchange rates for foreign-currency entries |
@@ -37,7 +38,8 @@ GET {base}/capabilities
   "contract": "blinklet.v1",
   "capabilities": {
     "recognition": { "path": "ai/receipt:parse-image", "versions": ["ledger_entry.v4"], "auth": "bearer" },
-    "rates":       { "path": "rates", "versions": ["rates.v1"], "auth": "none" }
+    "rates":       { "path": "rates", "versions": ["rates.v1"], "auth": "none" },
+    "ownership":   { "path": ".well-known/blinklet-verify", "versions": ["ownership.v1"], "auth": "none" }
   }
 }
 ```
@@ -52,6 +54,26 @@ Each path declares what the app does without it:
 |---|---|
 | `recognition` | No fallback: the app shows that the service is unavailable or not set up |
 | `rates` | Local fallback: the app asks public rate sources (Frankfurter, currency-api) directly |
+
+## Ownership verification (required)
+
+Before the app sends a service any screenshot, the service must show that the person who set it up runs it, much like ACME's http-01 challenge. Otherwise anyone could hand a user an address that collects their screenshots.
+
+1. When the user saves your address, the app shows them a verification token such as `blinklet-verify-7kq2m9xw4hzp3nrt8vjc5dfa`, with copy and share buttons.
+2. You configure that token on your service. Several users (or devices) can share one service: list all their tokens.
+3. The service lists them:
+
+```
+GET {base}/.well-known/blinklet-verify
+```
+```json
+{ "tokens": ["blinklet-verify-7kq2m9xw4hzp3nrt8vjc5dfa", "blinklet-verify-…"] }
+```
+
+- No authentication, no parameters; the app never sends its token, it only checks that the list contains it. The tokens aren't secrets.
+- The app checks when the address is saved, again before recognizing once a week has passed, and whenever the address changes. While the token isn't listed (or the path answers anything but `200` with this JSON), the app won't use the service for recognition and tells the user to finish verification.
+- Services set up before this requirement keep working for 30 days after the app update, with a notice in Settings; then they need the token too.
+- The official service is exempt. Declare `ownership` in `/capabilities` when you offer it.
 
 ## Check access (recommended)
 
@@ -194,6 +216,7 @@ Errors are JSON: `{"code": "…", "error": "human-readable"}`.
 
 - A capability's version (`ledger_entry.v4`, `rates.v1`) never changes its meaning; new optional request fields and response fields may be added within a version, and both sides ignore what they don't know.
 - Incompatible changes get a new version, listed in `/capabilities`; the app keeps speaking the versions it knows.
+- `ownership.v1` (app 20261128): `/.well-known/blinklet-verify` is required for self-hosted services; existing set-ups get 30 days.
 - History of `ledger_entry`: v4 adds `transactions`, `note`, `category_id`; request fields `locale` and `categories` (app 20261127), `kind` in categories, `merchants` and `accounts` (app 20261128).
 
 ## Connect the app and check it works
@@ -202,6 +225,7 @@ Errors are JSON: `{"code": "…", "error": "human-readable"}`.
 
 ```sh
 curl -sS https://ledger.example.com/v1/capabilities          # optional: 200 with your capabilities, or 404
+curl -sS https://ledger.example.com/v1/.well-known/blinklet-verify   # 200: {"tokens": [...]}
 curl -sS -H "Authorization: Bearer $KEY" https://ledger.example.com/v1/ai/access    # 200
 curl -sS -H "Authorization: Bearer $KEY" -F image=@receipt.jpg \
      https://ledger.example.com/v1/ai/receipt:parse-image     # 200 with transactions
@@ -209,7 +233,11 @@ curl -sS -H "Authorization: Bearer $KEY" -F image=@receipt.jpg \
 
 ### 2. Connect the app
 
-In Blinklet open **Settings › Recognition › Self-hosted recognition**, enter the base URL (`https://ledger.example.com/v1`) and the access key, and tap **Test Connection**.
+In Blinklet open **Settings › Recognition › Self-hosted recognition**, enter the base URL (`https://ledger.example.com/v1`) and tap **Save Address**. The app shows where your data will go and asks you to confirm. Enter the access key, copy the **verification token** it shows into your service's token list, tap **Verify**, then **Test Connection**.
+
+```sh
+curl -sS https://ledger.example.com/v1/.well-known/blinklet-verify   # 200 with your token in "tokens"
+```
 
 ### 3. Try it
 
@@ -230,6 +258,7 @@ Screenshots can contain names and card digits. Process them in memory, don't log
 | Works on Wi-Fi at home, not outside | A local address (`192.168…`, `.local`) isn't reachable from outside; use a public HTTPS address |
 | Connection fails on a public address | It must be HTTPS with a valid certificate |
 | Every screenshot "no transaction" | `original_amount` missing or `"0"`, or `is_transaction: false` |
+| "This self-hosted service hasn't been verified" | `/.well-known/blinklet-verify` must return `200` with `{"tokens": [...]}` containing the token shown in Settings › Recognition |
 | Notes in the wrong language | `note` follows the image's text; `locale` is only for images without text |
 | Categories always "Other" | Return a `category_id` from the request's `categories` |
 | Foreign entries never get a rate | Without `rates` in `/capabilities` the app needs network access to the public rate sources |
