@@ -5,7 +5,7 @@ permalink: /self-hosting/
 
 Blinklet can read payment and balance screenshots with a service you run yourself instead of the official one. This document is the contract between the app and such a service: the paths, the requests and responses, authentication, errors, limits, capabilities and versioning, and how to connect the app and check that it works. How you build the service (language, model, hosting) is up to you.
 
-This document is in English only. Contract version: `blinklet.v1`; recognition response `ledger_entry.v4`; balances `balance_snapshot.v1`; screenshots `screenshot.v1`.
+This document is in English only. Contract version: `blinklet.v1`; recognition response `ledger_entry.v4`; balances `balance_snapshot.v1`; screenshots `screenshot.v2`.
 
 ## What a service must implement
 
@@ -41,7 +41,7 @@ GET {base}/capabilities
   "capabilities": {
     "recognition": { "path": "ai/receipt:parse-image", "versions": ["ledger_entry.v4"], "auth": "bearer" },
     "balance":     { "path": "ai/balance:parse-image", "versions": ["balance_snapshot.v1"], "auth": "bearer" },
-    "screenshot":  { "path": "ai/screenshot:parse", "versions": ["screenshot.v1"], "auth": "bearer", "route_threshold": 0.85 },
+    "screenshot":  { "path": "ai/screenshot:parse", "versions": ["screenshot.v2", "screenshot.v1"], "auth": "bearer", "route_threshold": 0.85 },
     "rates":       { "path": "rates", "versions": ["rates.v1"], "auth": "none" },
     "ownership":   { "path": ".well-known/blinklet-verify", "versions": ["ownership.v1"], "auth": "none" }
   }
@@ -49,7 +49,7 @@ GET {base}/capabilities
 ```
 
 - `path` is relative to the base URL; `versions` lists the schema versions you speak. The app uses a path only in a version it knows, and ignores capabilities it doesn't know.
-- `route_threshold` (`screenshot` only, optional, default 0.85): from this `confidence` the app opens the matching review directly; below it, it asks the user. It lets you tune routing without an app release.
+- `route_threshold` (`screenshot` only, optional, default 0.85) is **deprecated**: since `screenshot.v2` the service decides where a screenshot goes (`route`). Keep serving it while app builds that route by themselves are in use; for those, from this `confidence` the app opens the matching review directly and below it asks the user.
 - No such endpoint (404) means **recognition only**: the app then looks up exchange rates from public sources itself.
 - The app caches the answer for a day per base URL.
 
@@ -273,12 +273,15 @@ Content-Type: multipart/form-data
 
 Request: the union of both requests' fields: `image`, `default_currency_code`, `timezone`, `locale`, `categories`, `merchants`, `accounts`, `asset_accounts`, `source_app_hint`.
 
-Response `200` (`screenshot.v1`):
+Response `200` (`screenshot.v2`):
 
 ```json
 {
+  "schema_version": "screenshot.v2",
   "type": "balance",
   "confidence": 0.93,
+  "route": "balance",
+  "guess": null,
   "source_app": "cmb",
   "balance": { "is_balance_page": true, "source_app": "cmb", "balances": [ { "…": "as in balance_snapshot.v1" } ] },
   "receipt": null
@@ -287,7 +290,11 @@ Response `200` (`screenshot.v1`):
 
 - `type`: `receipt`, `balance` or `other`; `confidence` 0–1 for that type.
 - `receipt` is the `ledger_entry.v4` body (`entry`, `transactions`), `balance` the `balance_snapshot.v1` body. The part for `type` is filled. When the model is unsure (confidence below `route_threshold`), and for `other`, fill **both** parts (either may be empty), so the user's choice opens without another request; otherwise the other part may be `null`.
-- The app: confidence ≥ `route_threshold` → the matching review (receipt editor, or the balance update); below → a choice of 记一笔 (record a payment) or 更新余额 (update balances); `other` → "没有读到付款或余额" with both choices. Never a silent guess.
+- `route` (`screenshot.v2`; services SHOULD return it): where the app goes, decided by the service, so routing changes without an app release.
+  - `receipt` or `balance`: open that review directly. Return it only when sure of that type (the official service: `confidence` ≥ its threshold, 0.85, and that part actually holds a transaction or a balance).
+  - `ask`: a choice of 记一笔 (record a payment) or 更新余额 (update balances). `guess` is the type you lean to (`receipt` or `balance`; the app marks it), `null` when you found neither (`type` `other`: "没有读到付款或余额").
+  - `guess` is `null` unless `route` is `ask`. Never a silent guess: when unsure, ask.
+- Without `route` (a `screenshot.v1` service), the app decides from `type`, `confidence` and `route_threshold` as before.
 - One recognition: count it once against your quotas, like any image.
 
 ## Free re-read (`retry_token`)
@@ -334,6 +341,7 @@ Errors are JSON: `{"code": "…", "error": "human-readable"}`.
 - Incompatible changes get a new version, listed in `/capabilities`; the app keeps speaking the versions it knows.
 - `ownership.v1` (app 20261128): `/.well-known/blinklet-verify` is required for self-hosted services; existing set-ups get 30 days.
 - `balance_snapshot.v1` and `screenshot.v1` (Assets): new optional paths; `retry_token` on recognition responses and requests, optional for services.
+- `screenshot.v2` (2026-11-29): adds `route` and `guess`, the service's routing decision; every `screenshot.v1` field stays. `route_threshold` in `/capabilities` is deprecated. List both versions while older app builds are in use.
 - History of `ledger_entry`: v4 adds `transactions`, `note`, `category_id`; request fields `locale` and `categories` (app 20261127), `kind` in categories, `merchants` and `accounts` (app 20261128), `parent` in categories (two-level categories; `category_id` may be a parent or a subcategory).
 
 ## Connect the app and check it works
